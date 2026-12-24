@@ -1,5 +1,5 @@
-const CACHE_NAME = "sankalpprep-v1";
-const STATIC_ASSETS = ["/", "/styles.css", "/data.js", "/app.js", "/manifest.json"];
+const CACHE_NAME = "sankalpprep-v2";
+const STATIC_ASSETS = ["/", "/styles.css", "/data.js", "/data_ext.js", "/pdf_gen.js", "/app.js", "/manifest.json"];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
