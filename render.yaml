@@ -1,0 +1,13 @@
+services:
+  - type: web
+    name: sankalpprep-portal
+    runtime: docker
+    plan: free
+    healthCheckPath: /api/health
+    envVars:
+      - key: SANKALP_DB_PATH
+        value: /app/data/sankalp.db
+    disk:
+      name: sankalp-data
+      mountPath: /app/data
+      sizeGB: 1
