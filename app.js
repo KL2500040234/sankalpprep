@@ -457,66 +457,125 @@
   }
 
   // ---------- 2. CURRENT AFFAIRS ----------
-  let caFilters = { exam: "ALL", cat: "ALL", level: "ALL", q: "" };
+  let caFilters = { exam: "ALL", cat: "ALL", level: "ALL", date: "ALL", q: "" };
 
   function renderCA() {
+    const activeExamId = caFilters.exam !== "ALL" ? caFilters.exam : state.primaryExam;
+    const prioMap = (D.sectorPriorityByExam && D.sectorPriorityByExam[activeExamId]) || {};
+    const orderedTaxonomy = [...D.taxonomy].sort((a, b) => (prioMap[a.code] || 3) - (prioMap[b.code] || 3));
+    const uniqueDates = [...new Set(D.articles.map((a) => a.eventDate))].sort().reverse();
+
     const filtered = D.articles.filter((a) => {
       if (caFilters.exam !== "ALL" && !a.exams.includes(caFilters.exam)) return false;
       if (caFilters.cat !== "ALL" && a.category !== caFilters.cat) return false;
       if (caFilters.level !== "ALL" && a.level !== caFilters.level) return false;
+      if (caFilters.date !== "ALL" && a.eventDate !== caFilters.date) return false;
       if (caFilters.q) {
-        const hay = (a.title + " " + a.summary + " " + a.subCategory + " " + a.oneLiner).toLowerCase();
+        const hay = (a.title + " " + a.summary + " " + a.subCategory + " " + a.oneLiner + " " + (a.newspaperDoc || "")).toLowerCase();
         if (!hay.includes(caFilters.q.toLowerCase())) return false;
       }
       return true;
     });
 
+    const newspaperBarHtml = D.newspapers ? `
+      <div class="paper-strip no-print">
+        <strong style="font-size:0.78rem;color:var(--text-muted);margin-right:4px">NEWSPAPERS & APPS:</strong>
+        ${D.newspapers.map((p) => `<a class="paper-link" href="${esc(p.url)}" target="_blank" rel="noopener" title="${esc(p.focus)} — ${esc(p.appNote)}">${esc(p.name)} <span style="color:var(--text-muted);font-weight:500">(${esc(p.lang)})</span> ↗</a>`).join("")}
+      </div>
+    ` : "";
+
     let bodyHtml = "";
     if (caTab === "feed") {
       bodyHtml = `
         <div class="filter-bar">
-          <div class="field"><label>Exam</label>
+          <div class="field"><label>Exam (Reorders 17 Sectors)</label>
             <select class="select" onchange="Sankalp.setCaFilter('exam', this.value)">
-              <option value="ALL">All Exams</option>
+              <option value="ALL">All Exams (${esc(getExam(state.primaryExam).short)} Priority)</option>
               ${D.exams.map((e) => `<option value="${e.id}" ${caFilters.exam === e.id ? "selected" : ""}>${esc(e.short)}</option>`).join("")}
             </select>
           </div>
-          <div class="field"><label>Category Group (A–Q)</label>
+          <div class="field"><label>Date Calendar</label>
+            <input type="date" class="input" value="${caFilters.date === "ALL" ? "" : esc(caFilters.date)}" onchange="Sankalp.setCaFilter('date', this.value || 'ALL')" />
+          </div>
+          <div class="field"><label>Sector (A–Q)</label>
             <select class="select" onchange="Sankalp.setCaFilter('cat', this.value)">
-              <option value="ALL">All 17 Parent Groups</option>
-              ${D.taxonomy.map((g) => `<option value="${g.code}" ${caFilters.cat === g.code ? "selected" : ""}>${g.code}. ${esc(g.title)}</option>`).join("")}
+              <option value="ALL">All 17 Sectors</option>
+              ${orderedTaxonomy.map((g) => `<option value="${g.code}" ${caFilters.cat === g.code ? "selected" : ""}>${g.code}. ${esc(g.title)}</option>`).join("")}
             </select>
           </div>
-          <div class="field"><label>Lookback Level</label>
+          <div class="field"><label>Lookback</label>
             <select class="select" onchange="Sankalp.setCaFilter('level', this.value)">
               <option value="ALL">All Windows (0–24m)</option>
-              <option value="0-6m" ${caFilters.level === "0-6m" ? "selected" : ""}>Level 1: 0–6m Recent</option>
-              <option value="6-12m" ${caFilters.level === "6-12m" ? "selected" : ""}>Level 2: 6–12m Extended</option>
-              <option value="12-24m" ${caFilters.level === "12-24m" ? "selected" : ""}>Level 3: 12–24m Historical</option>
+              <option value="0-6m" ${caFilters.level === "0-6m" ? "selected" : ""}>0–6m Recent</option>
+              <option value="6-12m" ${caFilters.level === "6-12m" ? "selected" : ""}>6–12m Extended</option>
+              <option value="12-24m" ${caFilters.level === "12-24m" ? "selected" : ""}>12–24m Historical</option>
             </select>
           </div>
-          <div class="field" style="flex:1;min-width:180px"><label>Keyword</label>
-            <input class="input" placeholder="Filter headlines or facts..." value="${esc(caFilters.q)}" oninput="Sankalp.setCaFilter('q', this.value)" />
+          <div class="field" style="flex:1;min-width:160px"><label>Keyword / Paper</label>
+            <input class="input" placeholder="Hindu, Eenadu, RBI, Ramsar..." value="${esc(caFilters.q)}" oninput="Sankalp.setCaFilter('q', this.value)" />
           </div>
-          <button class="btn btn-sm" style="margin-top:16px" onclick="window.print()">Print Revision Sheet</button>
+          <div style="display:flex;gap:6px;margin-top:16px;flex-wrap:wrap">
+            <button class="pdf-btn" onclick="Sankalp.downloadFilteredCAPDF()">↓ Download PDF</button>
+            <button class="btn btn-sm" onclick="Sankalp.clearCaFilters()">Reset</button>
+          </div>
         </div>
+
+        <div class="date-pill-row" style="margin-bottom:14px">
+          <span style="font-size:0.75rem;font-weight:700;color:var(--text-muted)">QUICK DATES:</span>
+          <button class="chip ${caFilters.date === "ALL" ? "active" : ""}" onclick="Sankalp.setCaFilter('date', 'ALL')">All Dates</button>
+          ${uniqueDates.slice(0, 5).map((dt) => `<button class="chip ${caFilters.date === dt ? "active" : ""}" onclick="Sankalp.setCaFilter('date', '${dt}')">${dt}</button>`).join("")}
+        </div>
+
+        <!-- Dynamic Exam-Wise 17 Sector Grid -->
+        <div class="card" style="margin-bottom:16px">
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px">
+            <strong>17 Sectors Ordered by Priority for ${esc(getExam(activeExamId).short)}</strong>
+            <span class="badge badge-info">Click any sector to filter • All 17 populated</span>
+          </div>
+          <div class="sector-grid">
+            ${orderedTaxonomy.map((g) => {
+              const p = prioMap[g.code] || 3;
+              const pl = (D.priorityLabels && D.priorityLabels[p]) || { label: "Moderate", cls: "badge-info" };
+              const cnt = D.articles.filter((a) => a.category === g.code).length;
+              return `
+                <div class="sector-card ${caFilters.cat === g.code ? "active" : ""}" onclick="Sankalp.setCaFilter('cat', '${caFilters.cat === g.code ? "ALL" : g.code}')">
+                  <div style="display:flex;justify-content:space-between;align-items:center;gap:4px">
+                    <span class="badge ${pl.cls}">${pl.label}</span>
+                    <span style="font-size:0.72rem;color:var(--text-muted);font-family:var(--font-mono)">${cnt} post${cnt === 1 ? "" : "s"}</span>
+                  </div>
+                  <div style="font-size:0.83rem;font-weight:700">${g.code}. ${esc(g.title)}</div>
+                </div>
+              `;
+            }).join("")}
+          </div>
+        </div>
+
         <div class="grid-2">
-          ${filtered.length ? filtered.map((a) => articleCardHtml(a)).join("") : `<div class="card">No articles match these filters. Try clearing filters.</div>`}
+          ${filtered.length ? filtered.map((a) => articleCardHtml(a)).join("") : `
+            <div class="card" style="grid-column:1/-1">
+              <h4 style="margin-bottom:6px">No posts match this exact date/filter combination</h4>
+              <p class="section-sub" style="margin-bottom:10px">Showing a quick reset button so you can view all 17 sectors immediately.</p>
+              <button class="btn btn-primary btn-sm" onclick="Sankalp.clearCaFilters()">Show All ${D.articles.length} Current Affairs Articles</button>
+            </div>
+          `}
         </div>
       `;
     } else if (caTab === "oneliners") {
       bodyHtml = `
         <div class="card">
           <div class="section-header">
-            <div><h3 class="section-title">Rapid One-Liners (SSC, RRB & Banking)</h3><p class="section-sub">Concise fact bullets extracted from canonical events</p></div>
-            <button class="btn btn-primary btn-sm" onclick="window.print()">Download / Print Sheet</button>
+            <div><h3 class="section-title">Rapid One-Liners (SSC, RRB & Banking)</h3><p class="section-sub">Concise exam facts from The Hindu, Indian Express, Eenadu, ET & PIB</p></div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap">
+              <button class="pdf-btn" onclick="Sankalp.downloadOneLinersPDF()">↓ Download PDF</button>
+              <button class="btn btn-sm" onclick="window.print()">Print View</button>
+            </div>
           </div>
           ${D.articles.map((a, i) => `
             <div class="task-row" style="cursor:pointer" onclick="Sankalp.openArticle('${a.id}')">
               <span class="badge badge-neutral" style="font-family:var(--font-mono)">${String(i + 1).padStart(2, "0")}</span>
               <div>
                 <div class="task-title">${esc(a.oneLiner)}</div>
-                <div class="task-meta">${esc(a.subCategory)} • ${esc(a.source)} • Event: ${esc(a.eventDate)}</div>
+                <div class="task-meta">${esc(a.category)}. ${esc(a.subCategory)} • ${esc(a.newspaperDoc || a.source)} • ${esc(a.eventDate)}</div>
               </div>
               <span class="badge badge-primary">${esc(a.level)}</span>
             </div>
@@ -533,7 +592,7 @@
               <p class="article-summary">${esc(m.period)} • ${esc(m.pages)} • ${esc(m.format)}</p>
               <div class="article-footer">
                 <span>${esc(m.exam)}</span>
-                <button class="btn btn-sm btn-primary" onclick="Sankalp.printMagazine('${m.id}')">Print / Save PDF</button>
+                <button class="pdf-btn" onclick="Sankalp.downloadMagazinePDF('${m.id}')">↓ Download PDF</button>
               </div>
             </div>
           `).join("")}
@@ -545,24 +604,31 @@
         <div class="card" style="margin-bottom:14px">
           <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px">
             <div>
-              <h3 style="margin:0">Complete ${totalTaxonomyCount()}-Category Master Taxonomy (Groups A–Q)</h3>
-              <p class="section-sub">Organized into 17 parent groups with expandable subcategories — mapped dynamically per exam.</p>
+              <h3 style="margin:0">Complete ${totalTaxonomyCount()}-Category Master Taxonomy (Exam Priority: ${esc(getExam(activeExamId).short)})</h3>
+              <p class="section-sub">Click any group to expand its subcategories and inspect priority mapping.</p>
             </div>
-            <input class="input" style="min-width:240px" placeholder="Search any of 320 categories..." oninput="Sankalp.filterTaxonomy(this.value)" />
+            <div style="display:flex;gap:8px;flex-wrap:wrap">
+              <input class="input" style="min-width:220px" placeholder="Search any of 320 categories..." oninput="Sankalp.filterTaxonomy(this.value)" />
+              <button class="pdf-btn" onclick="Sankalp.downloadTaxonomyPDF()">↓ Taxonomy PDF</button>
+            </div>
           </div>
         </div>
         <div id="taxonomyList">
-          ${D.taxonomy.map((g, gi) => `
-            <div class="tax-group ${gi < 2 ? "open" : ""}" data-group="${g.code}">
-              <div class="tax-group-head" onclick="this.parentElement.classList.toggle('open')">
-                <span>${g.code}. ${esc(g.title)}</span>
-                <span class="badge badge-neutral">${g.items.length} categories</span>
+          ${orderedTaxonomy.map((g, gi) => {
+            const p = prioMap[g.code] || 3;
+            const pl = (D.priorityLabels && D.priorityLabels[p]) || { label: "Moderate", cls: "badge-info" };
+            return `
+              <div class="tax-group ${gi < 2 ? "open" : ""}" data-group="${g.code}">
+                <div class="tax-group-head" onclick="this.parentElement.classList.toggle('open')">
+                  <span>${g.code}. ${esc(g.title)} <span class="badge ${pl.cls}" style="margin-left:6px">${pl.label}</span></span>
+                  <span class="badge badge-neutral">${g.items.length} categories</span>
+                </div>
+                <div class="tax-group-body">
+                  ${g.items.map((it) => { runningNo++; return `<span class="tax-pill"><strong>#${runningNo}</strong>${esc(it)}</span>`; }).join("")}
+                </div>
               </div>
-              <div class="tax-group-body">
-                ${g.items.map((it) => { runningNo++; return `<span class="tax-pill"><strong>#${runningNo}</strong>${esc(it)}</span>`; }).join("")}
-              </div>
-            </div>
-          `).join("")}
+            `;
+          }).join("")}
         </div>
       `;
     }
@@ -571,13 +637,14 @@
       <div class="section-header">
         <div>
           <h1 class="section-title">Current Affairs Intelligence</h1>
-          <p class="section-sub">Event-based canonical records with separate Event, Published & Updated dates</p>
+          <p class="section-sub">Exam-wise 17 sectors, Date Calendar, Newspaper & App Citations (The Hindu, Indian Express, Eenadu, ET, BS, PIB, Yojana) & Instant PDF Downloads</p>
         </div>
       </div>
+      ${newspaperBarHtml}
       <div class="subtabs">
-        <button class="subtab ${caTab === "feed" ? "active" : ""}" onclick="Sankalp.setCaTab('feed')">Daily & Filtered Feed</button>
+        <button class="subtab ${caTab === "feed" ? "active" : ""}" onclick="Sankalp.setCaTab('feed')">Daily Feed, Calendar & 17 Sectors</button>
         <button class="subtab ${caTab === "oneliners" ? "active" : ""}" onclick="Sankalp.setCaTab('oneliners')">One-Liners (SSC/RRB)</button>
-        <button class="subtab ${caTab === "magazines" ? "active" : ""}" onclick="Sankalp.setCaTab('magazines')">Weekly / Monthly / Annual Magazines</button>
+        <button class="subtab ${caTab === "magazines" ? "active" : ""}" onclick="Sankalp.setCaTab('magazines')">Weekly / Monthly / Annual PDFs</button>
         <button class="subtab ${caTab === "taxonomy" ? "active" : ""}" onclick="Sankalp.setCaTab('taxonomy')">320-Category Taxonomy (A–Q)</button>
       </div>
       ${bodyHtml}
@@ -596,12 +663,13 @@
       <span class="badge badge-neutral">Exams: ${esc(a.exams.join(", "))}</span>
     `;
     const body = `
-      <div style="font-size:0.78rem;color:var(--text-muted);margin-bottom:12px;display:flex;flex-wrap:wrap;gap:12px">
+      <div style="font-size:0.79rem;color:var(--text-muted);margin-bottom:12px;display:flex;flex-wrap:wrap;gap:12px">
         <span><strong>Event Date:</strong> ${esc(a.eventDate)}</span>
         <span><strong>Published:</strong> ${esc(a.publishedDate)}</span>
-        <span><strong>Last Updated:</strong> ${esc(a.updatedDate)}</span>
-        <span><strong>Source:</strong> <a href="${esc(a.sourceUrl)}" target="_blank" rel="noopener">${esc(a.source)} ↗</a></span>
+        <span><strong>Updated:</strong> ${esc(a.updatedDate)}</span>
+        <span><strong>Source Link:</strong> <a href="${esc(a.sourceUrl)}" target="_blank" rel="noopener">${esc(a.source)} ↗</a></span>
       </div>
+      ${a.newspaperDoc ? `<div class="fact-box" style="margin-top:0;padding:10px 14px;font-size:0.84rem"><strong>Source Document / Newspaper Citation:</strong> ${esc(a.newspaperDoc)}</div>` : ""}
       <h4>1. Short Summary</h4>
       <p style="font-family:var(--font-serif);font-size:1rem">${esc(artSummary(a))}</p>
       <h4>2. Why in the News?</h4>
@@ -636,9 +704,9 @@
       <h4 style="margin-top:16px">7. Personal Notes & Revision</h4>
       <textarea class="textarea" rows="3" placeholder="Add your personal takeaways, mnemonic, or Mains citation..." oninput="Sankalp.saveNote('${a.id}', this.value)">${esc(noteVal)}</textarea>
       <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-top:14px">
-        <div style="display:flex;gap:8px">
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
           <button class="btn btn-sm ${state.bookmarks.includes(a.id) ? "btn-primary" : ""}" onclick="Sankalp.toggleBookmark('${a.id}'); Sankalp.openArticle('${a.id}')">${state.bookmarks.includes(a.id) ? "★ Bookmarked" : "☆ Bookmark"}</button>
-          <button class="btn btn-sm" onclick="window.print()">Print Notes</button>
+          <button class="pdf-btn" onclick="Sankalp.downloadArticlePDF('${a.id}')">↓ Download PDF</button>
         </div>
         <button class="btn btn-sm btn-danger" onclick="Sankalp.reportError('${a.id}', 'article')">⚑ Report Error</button>
       </div>
@@ -782,30 +850,70 @@
     );
   }
 
-  // ---------- 4. EXAMS & MULTI-EXAM SYLLABUS OVERLAP ----------
+  // ---------- 4. EXAMS & ALL-IN-ONE COMPLETE EXAM GUIDE ----------
+  let focusedExamId = "UPSC";
+
   function renderExams() {
     const activeExams = state.selectedExams.length ? state.selectedExams : [state.primaryExam];
-    // Compute subject overlap map
     const subCount = {};
     activeExams.forEach((eid) => {
-      getExam(eid).subjects.forEach((s) => {
-        subCount[s] = (subCount[s] || 0) + 1;
-      });
+      getExam(eid).subjects.forEach((s) => { subCount[s] = (subCount[s] || 0) + 1; });
     });
     const shared = Object.keys(subCount).filter((s) => subCount[s] > 1);
     const unique = Object.keys(subCount).filter((s) => subCount[s] === 1);
 
+    const fEx = getExam(focusedExamId);
+    const guide = (D.examGuides && D.examGuides[fEx.id]) || null;
+    const prioMap = (D.sectorPriorityByExam && D.sectorPriorityByExam[fEx.id]) || {};
+    const orderedTax = [...D.taxonomy].sort((a, b) => (prioMap[a.code] || 3) - (prioMap[b.code] || 3));
+
     document.getElementById("view-exams").innerHTML = `
       <div class="section-header">
         <div>
-          <h1 class="section-title">Examinations & Multi-Exam Syllabus Tracker</h1>
-          <p class="section-sub">Select 2+ exams (e.g., UPSC + APPSC or SSC + Banking) to see overlapping subjects automatically</p>
+          <h1 class="section-title">All-in-One Exam Guides & Syllabus Tracker</h1>
+          <p class="section-sub">Pick any exam below for its complete top-to-bottom guide (eligibility, pattern, books, cutoffs, syllabus, pay scale & all 320 sectors)</p>
         </div>
-        <span class="badge badge-success">Overall Syllabus: ${calcSyllabusPct()}%</span>
+        <span class="badge badge-success" style="font-size:0.82rem;padding:6px 12px;flex-shrink:0">Overall Syllabus: ${calcSyllabusPct()}%</span>
       </div>
 
+      <!-- ALL-IN-ONE EXAM GUIDE SELECTOR -->
+      <div class="exam-guide-card">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px">
+          <strong style="font-size:0.95rem">Select an Exam for Complete Top-to-Bottom Information:</strong>
+          <button class="pdf-btn" onclick="Sankalp.downloadExamGuidePDF('${fEx.id}')">↓ Download ${esc(fEx.short)} Guide PDF</button>
+        </div>
+        <div class="chip-row" style="margin-bottom:14px">
+          ${D.exams.map((e) => `<button class="chip ${e.id === focusedExamId ? "active" : ""}" onclick="Sankalp.setFocusedExam('${e.id}')">${esc(e.short)}</button>`).join("")}
+        </div>
+        <h2 style="font-family:var(--font-serif);margin:0 0 6px">${esc(fEx.name)} — Complete Preparation Guide</h2>
+        <p style="font-size:0.88rem;color:var(--text-secondary);margin-bottom:10px">${guide ? esc(guide.overview) : esc(fEx.priority)}</p>
+        <div class="guide-grid">
+          <div class="guide-box"><h4>Eligibility & Qualification</h4><p>${guide ? esc(guide.eligibility) : "Bachelor's degree (check official PDF)."}</p></div>
+          <div class="guide-box"><h4>Age Limit & Relaxation</h4><p>${guide ? esc(guide.ageRelaxation) : "Per official government rules."}</p></div>
+          <div class="guide-box"><h4>Pay Scale & Salary</h4><p>${guide ? esc(guide.payScale) : "Central/State Pay Matrix."}</p></div>
+          <div class="guide-box"><h4>Current Affairs Window & Neg. Marking</h4><p><strong>Primary:</strong> ${fEx.primaryMonths}m • <strong>Archive:</strong> ${fEx.extendedMonths}m<br/><strong>Negative Marking:</strong> ${fEx.negMark ? "−" + fEx.negMark + " per wrong Q" : "No negative marking"}</p></div>
+          <div class="guide-box" style="grid-column:1/-1">
+            <h4>Stages & Detailed Paper Pattern</h4>
+            <ul style="margin:0;padding-left:18px">${(guide ? guide.stagesDetail : [fEx.pattern]).map((s) => `<li>${esc(s)}</li>`).join("")}</ul>
+          </div>
+          <div class="guide-box"><h4>Recommended Books & Papers</h4><p>${guide ? esc(guide.books) : "NCERTs + The Hindu / Indian Express."}</p></div>
+          <div class="guide-box"><h4>Historical Cutoff & Next Date</h4><p>${esc(fEx.cutoffHint)}<br/><strong>Target Date:</strong> ${esc(fEx.nextExamDate)} (${daysUntil(fEx.nextExamDate)} days left)<br/><a href="${esc(fEx.officialUrl)}" target="_blank" rel="noopener">Official Website ↗</a></p></div>
+        </div>
+        <div style="margin-top:14px">
+          <strong style="font-size:0.84rem;display:block;margin-bottom:6px">All 17 Sectors (320 Subcategories) Priority for ${esc(fEx.short)}:</strong>
+          <div class="chip-row">
+            ${orderedTax.map((g) => {
+              const p = prioMap[g.code] || 3;
+              const pl = (D.priorityLabels && D.priorityLabels[p]) || { label: "Moderate", cls: "badge-info" };
+              return `<span class="badge ${pl.cls}" style="cursor:pointer" onclick="Sankalp.jumpToCASector('${fEx.id}','${g.code}')">${g.code}. ${esc(g.title)} (${g.items.length}) • ${pl.label}</span>`;
+            }).join("")}
+          </div>
+        </div>
+      </div>
+
+      <!-- MULTI-EXAM OVERLAP ANALYZER -->
       <div class="card" style="margin-bottom:16px">
-        <strong style="display:block;margin-bottom:8px">Toggle Your Active Target Examinations:</strong>
+        <strong style="display:block;margin-bottom:8px">Multi-Exam Overlap Analyzer (Toggle 2+ Exams):</strong>
         <div class="chip-row" style="margin-bottom:14px">
           ${D.exams.map((e) => `<button class="chip ${activeExams.includes(e.id) ? "active" : ""}" onclick="Sankalp.toggleSelectedExam('${e.id}')">${esc(e.short)}</button>`).join("")}
         </div>
@@ -823,14 +931,45 @@
         </div>
       </div>
 
+      <!-- Syllabus Progress Tracker per selected exam (with clickable Read Notes links!) -->
+      <div class="grid-2" style="margin-bottom:18px">
+        ${activeExams.map((eid) => {
+          const ex = getExam(eid);
+          return `
+            <div class="card">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;flex-wrap:wrap;gap:6px">
+                <h3 style="margin:0">${esc(ex.name)} — Syllabus Checklist</h3>
+                <span class="badge badge-primary">${ex.subjects.length} modules</span>
+              </div>
+              ${ex.subjects.map((sub) => {
+                const key = sub + "|" + eid;
+                const val = state.syllabusStatus[key] || "Not Started";
+                const matchCh = D.studyChapters.find((c) => c.subject.toLowerCase().includes(sub.toLowerCase().split(" ")[0]) || sub.toLowerCase().includes(c.subject.toLowerCase().split(" ")[0]));
+                return `
+                  <div class="task-row" style="flex-wrap:wrap">
+                    <div style="min-width:140px;flex:1">
+                      <span class="task-title">${esc(sub)}</span>
+                      ${matchCh ? `<div><button class="btn-ghost btn-sm" style="padding:0;font-size:0.74rem" onclick="Sankalp.openStudyNote('${matchCh.id}')">Open Study Notes →</button></div>` : ""}
+                    </div>
+                    <select class="select" style="padding:4px 8px;font-size:0.78rem" onchange="Sankalp.setSyllabusStatus('${esc(key)}', this.value)">
+                      ${["Not Started", "Learning", "Completed", "Needs Revision"].map((st) => `<option ${val === st ? "selected" : ""}>${st}</option>`).join("")}
+                    </select>
+                  </div>
+                `;
+              }).join("")}
+            </div>
+          `;
+        }).join("")}
+      </div>
+
       <!-- Exam Patterns Comparison Table -->
-      <div class="table-wrap" style="margin-bottom:18px">
+      <div class="table-wrap">
         <table>
           <thead><tr><th>Exam</th><th>CA Primary / Archive</th><th>Neg. Marking</th><th>Stages / Pattern</th><th>Cutoff Guidance</th><th>Official</th></tr></thead>
           <tbody>
             ${D.exams.map((e) => `
               <tr>
-                <td><strong>${esc(e.name)}</strong></td>
+                <td><strong style="cursor:pointer;color:var(--primary)" onclick="Sankalp.setFocusedExam('${e.id}')">${esc(e.name)}</strong></td>
                 <td style="font-family:var(--font-mono)">${e.primaryMonths}m / ${e.extendedMonths}m</td>
                 <td style="font-family:var(--font-mono)">${e.negMark ? "−" + e.negMark : "None"}</td>
                 <td>${esc(e.pattern)}</td>
@@ -841,41 +980,19 @@
           </tbody>
         </table>
       </div>
-
-      <!-- Syllabus Progress Tracker per selected exam -->
-      <div class="grid-2">
-        ${activeExams.map((eid) => {
-          const ex = getExam(eid);
-          return `
-            <div class="card">
-              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
-                <h3 style="margin:0">${esc(ex.name)} — Syllabus Checklist</h3>
-                <span class="badge badge-primary">${ex.subjects.length} modules</span>
-              </div>
-              ${ex.subjects.map((sub) => {
-                const key = sub + "|" + eid;
-                const val = state.syllabusStatus[key] || "Not Started";
-                return `
-                  <div class="task-row">
-                    <span class="task-title">${esc(sub)}</span>
-                    <select class="select" style="margin-left:auto;padding:4px 8px;font-size:0.78rem" onchange="Sankalp.setSyllabusStatus('${esc(key)}', this.value)">
-                      ${["Not Started", "Learning", "Completed", "Needs Revision"].map((st) => `<option ${val === st ? "selected" : ""}>${st}</option>`).join("")}
-                    </select>
-                  </div>
-                `;
-              }).join("")}
-            </div>
-          `;
-        }).join("")}
-      </div>
     `;
   }
 
-  // ---------- 5. STUDY MATERIALS, STATIC GK & SCHEMES ----------
+  // ---------- 5. STUDY MATERIALS, EXAM-WISE TOPIC NOTES & SCHEMES ----------
   let schemeQuery = "";
   let schemeSector = "ALL";
+  let studyExamFilter = "ALL";
 
   function renderStudy() {
+    const filteredChapters = D.studyChapters.filter((ch) => {
+      if (studyExamFilter === "ALL") return true;
+      return !ch.exams || ch.exams.includes(studyExamFilter);
+    });
     const filteredSchemes = D.schemes.filter((s) => {
       if (schemeSector !== "ALL" && s.sector !== schemeSector) return false;
       if (schemeQuery && !(s.name + " " + s.ministry + " " + s.beneficiary + " " + s.sector).toLowerCase().includes(schemeQuery.toLowerCase())) return false;
@@ -885,30 +1002,43 @@
     document.getElementById("view-study").innerHTML = `
       <div class="section-header">
         <div>
-          <h1 class="section-title">Study Library, Static GK & Government Schemes</h1>
-          <p class="section-sub">Chapter-wise structured notes linked directly to current affairs & searchable official schemes</p>
+          <h1 class="section-title">Study Library, Exam-wise Topics & Government Schemes</h1>
+          <p class="section-sub">Click any topic card to open complete Study Notes, NCERT/Book refs, linked PYQs & downloadable PDF</p>
         </div>
       </div>
 
       <div class="subtabs">
-        <button class="subtab ${studyTab === "chapters" ? "active" : ""}" onclick="Sankalp.setStudyTab('chapters')">Subject Notes & Static GK (${D.studyChapters.length})</button>
+        <button class="subtab ${studyTab === "chapters" ? "active" : ""}" onclick="Sankalp.setStudyTab('chapters')">Exam-wise Topic Notes (${filteredChapters.length})</button>
         <button class="subtab ${studyTab === "schemes" ? "active" : ""}" onclick="Sankalp.setStudyTab('schemes')">Government Schemes Library (${D.schemes.length})</button>
       </div>
 
       ${studyTab === "chapters" ? `
+        <div class="filter-bar">
+          <div class="chip-row">
+            <span style="font-size:0.75rem;font-weight:700;color:var(--text-muted)">FILTER TOPICS BY EXAM:</span>
+            <button class="chip ${studyExamFilter === "ALL" ? "active" : ""}" onclick="Sankalp.setStudyExam('ALL')">All Exams</button>
+            ${D.exams.map((e) => `<button class="chip ${studyExamFilter === e.id ? "active" : ""}" onclick="Sankalp.setStudyExam('${e.id}')">${esc(e.short)}</button>`).join("")}
+          </div>
+        </div>
         <div class="grid-2">
-          ${D.studyChapters.map((ch) => `
-            <div class="card card-hover">
-              <div style="display:flex;justify-content:space-between;gap:8px;margin-bottom:6px">
+          ${filteredChapters.map((ch) => `
+            <div class="card card-hover" onclick="Sankalp.openStudyNote('${ch.id}')">
+              <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:6px">
                 <span class="badge badge-primary">${esc(ch.subject)}</span>
                 <span class="badge badge-neutral">${esc(ch.level)} • ${esc(ch.readTime)}</span>
               </div>
               <h3 style="margin:0 0 6px;font-family:var(--font-serif)">${esc(ch.title)}</h3>
               <p class="article-summary" style="margin-bottom:10px">${esc(ch.summary)}</p>
               <ul style="margin:0 0 10px;padding-left:18px;font-size:0.84rem;color:var(--text-secondary)">
-                ${ch.bullets.map((b) => `<li style="margin-bottom:3px">${esc(b)}</li>`).join("")}
+                ${ch.bullets.slice(0, 3).map((b) => `<li style="margin-bottom:3px">${esc(b)}</li>`).join("")}
               </ul>
-              <div style="font-size:0.78rem;color:var(--primary);font-weight:600">↻ Linked CA: ${esc(ch.linkedCA)}</div>
+              <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;padding-top:8px;border-top:1px solid var(--border)">
+                <span style="font-size:0.76rem;color:var(--text-muted)">📖 ${esc(ch.bookRef ? ch.bookRef.split("•")[0] : "Standard Reference")}</span>
+                <div style="display:flex;gap:6px">
+                  <button class="pdf-btn" onclick="event.stopPropagation(); Sankalp.downloadStudyNotePDF('${ch.id}')">↓ PDF</button>
+                  <button class="btn btn-primary btn-sm" onclick="event.stopPropagation(); Sankalp.openStudyNote('${ch.id}')">Read Full Notes →</button>
+                </div>
+              </div>
             </div>
           `).join("")}
         </div>
@@ -943,6 +1073,43 @@
     `;
   }
 
+  function openStudyNote(id) {
+    const ch = D.studyChapters.find((x) => x.id === id);
+    if (!ch) return;
+    const linkedQ = D.questions.find((q) => q.id === ch.linkedPyqId);
+    openModal(
+      ch.title,
+      `<span class="badge badge-primary">${esc(ch.subject)}</span> <span class="badge badge-neutral">${esc(ch.level)} • ${esc(ch.readTime)}</span>`,
+      `
+        <div class="fact-box" style="margin-top:0">
+          <strong>Standard Book & NCERT References:</strong> ${esc(ch.bookRef || "NCERTs & Official Government Handbooks")}
+          ${ch.exams ? `<div style="margin-top:6px;font-size:0.8rem"><strong>Relevant Exams:</strong> ${esc(ch.exams.join(", "))}</div>` : ""}
+        </div>
+        <h4>Overview</h4>
+        <p>${esc(ch.summary)}</p>
+        <h4>Detailed Study Notes</h4>
+        <p style="font-family:var(--font-serif);font-size:0.98rem;line-height:1.65">${esc(ch.fullText || ch.summary)}</p>
+        <h4>High-Yield Bullet Points (Exam Revision)</h4>
+        <ul style="padding-left:18px;font-size:0.88rem">
+          ${ch.bullets.map((b) => `<li style="margin-bottom:6px">${esc(b)}</li>`).join("")}
+        </ul>
+        <p><strong>Linked Current Affairs:</strong> <span class="badge badge-info">${esc(ch.linkedCA)}</span></p>
+        ${linkedQ ? `
+          <h4>Practice Question from This Chapter</h4>
+          <div class="card" style="background:var(--surface-alt);padding:12px">
+            <div style="font-weight:600;margin-bottom:8px;white-space:pre-line">${esc(linkedQ.text)}</div>
+            <button class="btn btn-sm btn-primary" onclick="Sankalp.revealInlineAns(this, '${esc(linkedQ.options[linkedQ.correct])}', '${esc(linkedQ.explanation)}')">Reveal Answer</button>
+            <div class="inline-ans" style="margin-top:6px;font-size:0.84rem;color:var(--success)"></div>
+          </div>
+        ` : ""}
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:16px">
+          <button class="pdf-btn" onclick="Sankalp.downloadStudyNotePDF('${ch.id}')">↓ Download Full Notes PDF</button>
+          <button class="btn btn-success btn-sm" onclick="Sankalp.markChapterDone('${ch.subject}')">✓ Mark Subject Completed</button>
+        </div>
+      `
+    );
+  }
+
   // ---------- 6. PRACTICE, PYQs, MOCK SIMULATOR, MISTAKES & SM-2 ----------
   let pyqFilter = { exam: "ALL", subject: "ALL" };
 
@@ -952,16 +1119,20 @@
       if (!sim.active) {
         bodyHtml = `
           <div class="card">
-            <h3 style="margin-bottom:6px">Full-Pattern Mock Test Simulator</h3>
+            <h3 style="margin-bottom:6px">Full-Pattern Mock Test Simulator (${D.questions.length} High-Yield Qs & PYQs)</h3>
             <p class="section-sub" style="margin-bottom:14px">Real countdown timer, question palette (Answered / Unanswered / Marked for Review), exam-specific negative marking, and automatic mistake capture.</p>
             <div class="grid-3">
-              ${D.exams.slice(0, 6).map((e) => `
+              ${D.exams.slice(0, 9).map((e) => `
                 <div class="card" style="background:var(--surface-alt)">
                   <h4 style="margin:0 0 4px">${esc(e.short)} Mock Drill</h4>
                   <div style="font-size:0.8rem;color:var(--text-secondary);margin-bottom:10px">
-                    +${e.marksPerQ} correct • ${e.negMark ? "−" + e.negMark : "0"} wrong • 10 mins
+                    +${e.marksPerQ} correct • ${e.negMark ? "−" + e.negMark : "0"} wrong
                   </div>
-                  <button class="btn btn-primary btn-sm" onclick="Sankalp.startMock('${e.id}')">Start Simulation →</button>
+                  <div style="display:flex;gap:6px;flex-wrap:wrap">
+                    <button class="btn btn-primary btn-sm" onclick="Sankalp.startMock('${e.id}', 10, 'ALL')">10 Qs</button>
+                    <button class="btn btn-sm" onclick="Sankalp.startMock('${e.id}', 20, 'ALL')">20 Qs</button>
+                    <button class="btn btn-sm" onclick="Sankalp.startMock('${e.id}', 99, 'PYQ')">All PYQs</button>
+                  </div>
                 </div>
               `).join("")}
             </div>
@@ -1058,6 +1229,22 @@
         return true;
       });
       bodyHtml = `
+        ${D.pyqArchives ? `
+          <div class="card" style="margin-bottom:16px">
+            <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px">
+              <strong>Heavy Previous-Year Question Paper Archives (Official & Trusted Portals)</strong>
+              <span class="badge badge-info">${D.pyqArchives.length} Verified Portals</span>
+            </div>
+            <div class="grid-2" style="gap:8px">
+              ${D.pyqArchives.map((ar) => `
+                <a class="paper-link" style="border-radius:var(--radius-sm);justify-content:space-between;padding:8px 12px" href="${esc(ar.url)}" target="_blank" rel="noopener">
+                  <span><strong>${esc(ar.exam)}</strong><br/><span style="font-size:0.74rem;color:var(--text-muted);font-weight:500">${esc(ar.desc)}</span></span>
+                  <span class="badge badge-neutral" style="flex-shrink:0">${esc(ar.source)} ↗</span>
+                </a>
+              `).join("")}
+            </div>
+          </div>
+        ` : ""}
         <div class="filter-bar">
           <div class="field"><label>Exam</label>
             <select class="select" onchange="Sankalp.setPyqFilter('exam', this.value)">
@@ -1071,6 +1258,7 @@
               ${[...new Set(D.questions.map((q) => q.subject))].map((s) => `<option ${pyqFilter.subject === s ? "selected" : ""}>${esc(s)}</option>`).join("")}
             </select>
           </div>
+          <button class="pdf-btn" style="margin-top:16px" onclick="Sankalp.downloadPyqPDF()">↓ Download PYQ Bank PDF</button>
         </div>
         ${pyqs.map((q) => `
           <div class="card" style="margin-bottom:12px">
@@ -1486,9 +1674,147 @@
         if (ql && any) grp.classList.add("open");
       });
     },
+    clearCaFilters() {
+      caFilters = { exam: "ALL", cat: "ALL", level: "ALL", date: "ALL", q: "" };
+      renderCA();
+    },
+    setFocusedExam(id) {
+      focusedExamId = id;
+      state.primaryExam = id;
+      if (!state.selectedExams.includes(id)) state.selectedExams.push(id);
+      saveState();
+      renderExams();
+    },
+    jumpToCASector(examId, sectorCode) {
+      caFilters = { exam: examId, cat: sectorCode, level: "ALL", date: "ALL", q: "" };
+      caTab = "feed";
+      navigate("ca");
+    },
+    setStudyExam(id) { studyExamFilter = id; renderStudy(); },
+    openStudyNote,
+    markChapterDone(subject) {
+      const targetKey = state.primaryExam;
+      const ex = getExam(targetKey);
+      const match = ex.subjects.find((s) => s.toLowerCase().includes(subject.toLowerCase().split(" ")[0])) || subject;
+      state.syllabusStatus[match + "|" + targetKey] = "Completed";
+      saveState();
+      toast(`Marked "${match}" as Completed in ${ex.short} Syllabus!`);
+    },
+    downloadArticlePDF(id) {
+      const a = D.articles.find((x) => x.id === id);
+      if (!a || !window.downloadSankalpPDF) return;
+      window.downloadSankalpPDF(
+        `sankalpprep-${a.id}.pdf`,
+        a.title,
+        `Sector ${a.category} (${a.subCategory}) | Event: ${a.eventDate} | Source: ${a.newspaperDoc || a.source}`,
+        [
+          { heading: "Short Summary", lines: [a.summary] },
+          { heading: "Why in the News", lines: [a.whyInNews] },
+          { heading: "Prelims Fact Box", lines: [...a.prelimsFacts, `EXAM TRAP: ${a.trapPoint}`] },
+          { heading: "Mains Analysis", lines: [`Background: ${a.mainsAnalysis.background}`, `Key Points: ${a.mainsAnalysis.keyPoints}`, `Challenges: ${a.mainsAnalysis.challenges}`, `Way Forward: ${a.mainsAnalysis.wayForward}`] },
+          { heading: "Static Linkage & One-Liner", lines: [`Static: ${a.staticLink}`, `One-Liner: ${a.oneLiner}`] },
+        ]
+      );
+      toast("Downloaded article PDF!");
+    },
+    downloadFilteredCAPDF() {
+      const list = D.articles.filter((a) => {
+        if (caFilters.exam !== "ALL" && !a.exams.includes(caFilters.exam)) return false;
+        if (caFilters.cat !== "ALL" && a.category !== caFilters.cat) return false;
+        if (caFilters.level !== "ALL" && a.level !== caFilters.level) return false;
+        if (caFilters.date !== "ALL" && a.eventDate !== caFilters.date) return false;
+        return true;
+      });
+      const sections = (list.length ? list : D.articles).map((a, i) => ({
+        heading: `${i + 1}. [${a.category}] ${a.title} (${a.eventDate})`,
+        lines: [
+          `Source: ${a.newspaperDoc || a.source} | Exams: ${a.exams.join(", ")}`,
+          `Summary: ${a.summary}`,
+          `One-Liner: ${a.oneLiner}`,
+          `Trap: ${a.trapPoint}`,
+        ],
+      }));
+      window.downloadSankalpPDF(
+        `sankalpprep-current-affairs-${caFilters.cat}-${caFilters.date}.pdf`,
+        "SankalpPrep Current Affairs Compilation",
+        `Exam: ${caFilters.exam} | Sector: ${caFilters.cat} | Date: ${caFilters.date} | Total Posts: ${sections.length}`,
+        sections
+      );
+      toast(`Downloaded ${sections.length} current affairs posts as PDF!`);
+    },
+    downloadOneLinersPDF() {
+      window.downloadSankalpPDF(
+        "sankalpprep-one-liners.pdf",
+        "SankalpPrep Rapid One-Liners Digest",
+        "High-yield facts from The Hindu, Indian Express, Eenadu, ET, Business Standard & PIB",
+        [{ heading: "Exam-Ready One-Liners", lines: D.articles.map((a, i) => `${i + 1}. [${a.category}] ${a.oneLiner} (Source: ${a.source}, ${a.eventDate})`) }]
+      );
+      toast("Downloaded One-Liners PDF!");
+    },
+    downloadMagazinePDF(id) {
+      const m = D.magazines.find((x) => x.id === id) || D.magazines[0];
+      const sections = D.articles.map((a, i) => ({
+        heading: `${i + 1}. [${a.category} - ${a.subCategory}] ${a.title}`,
+        lines: [`Date: ${a.eventDate} | Source: ${a.newspaperDoc || a.source}`, a.summary, `Prelims Fact: ${a.prelimsFacts[0] || ""}`, `Trap: ${a.trapPoint}`],
+      }));
+      window.downloadSankalpPDF(`sankalpprep-${m.id}.pdf`, m.title, `${m.type} | ${m.period} | Exam: ${m.exam}`, sections);
+      toast(`Downloaded ${m.title} PDF!`);
+    },
+    downloadTaxonomyPDF() {
+      const sections = D.taxonomy.map((g) => ({
+        heading: `${g.code}. ${g.title} (${g.items.length} categories)`,
+        lines: [g.items.join(", ")],
+      }));
+      window.downloadSankalpPDF("sankalpprep-320-categories-taxonomy.pdf", "SankalpPrep 320-Category Master Taxonomy (A-Q)", "Complete Indian Government Exam Current Affairs Classification", sections);
+      toast("Downloaded 320-Category Taxonomy PDF!");
+    },
+    downloadExamGuidePDF(id) {
+      const ex = getExam(id);
+      const g = (D.examGuides && D.examGuides[id]) || {};
+      window.downloadSankalpPDF(
+        `sankalpprep-guide-${id.toLowerCase()}.pdf`,
+        `${ex.name} - Complete Top-to-Bottom Guide`,
+        `CA Window: ${ex.primaryMonths}m primary / ${ex.extendedMonths}m archive | Official: ${ex.officialUrl}`,
+        [
+          { heading: "Overview & Eligibility", lines: [g.overview || ex.priority, `Eligibility: ${g.eligibility || "Degree"}`, `Age & Relaxation: ${g.ageRelaxation || "Per official rules"}`, `Pay Scale: ${g.payScale || "Pay Matrix"}`] },
+          { heading: "Exam Pattern & Negative Marking", lines: [...(g.stagesDetail || [ex.pattern]), `Negative Marking: ${ex.negMark ? "-" + ex.negMark : "None"}`, `Cutoff Guidance: ${ex.cutoffHint}`] },
+          { heading: "Syllabus Modules", lines: [ex.subjects.join(", ")] },
+          { heading: "Recommended Books & Newspapers", lines: [g.books || "NCERTs + The Hindu / Indian Express / Eenadu"] },
+        ]
+      );
+      toast(`Downloaded ${ex.short} Complete Guide PDF!`);
+    },
+    downloadStudyNotePDF(id) {
+      const ch = D.studyChapters.find((x) => x.id === id);
+      if (!ch) return;
+      window.downloadSankalpPDF(
+        `sankalpprep-notes-${ch.id}.pdf`,
+        `${ch.subject}: ${ch.title}`,
+        `References: ${ch.bookRef || "NCERT"} | Exams: ${(ch.exams || []).join(", ")}`,
+        [
+          { heading: "Overview", lines: [ch.summary] },
+          { heading: "Detailed Study Notes", lines: [ch.fullText || ch.summary] },
+          { heading: "High-Yield Exam Bullets", lines: ch.bullets.map((b) => `- ${b}`) },
+          { heading: "Linked Current Affairs", lines: [ch.linkedCA] },
+        ]
+      );
+      toast("Downloaded Study Notes PDF!");
+    },
+    downloadPyqPDF() {
+      const pyqs = D.questions.filter((q) => {
+        if (pyqFilter.exam !== "ALL" && q.exam !== pyqFilter.exam) return false;
+        if (pyqFilter.subject !== "ALL" && q.subject !== pyqFilter.subject) return false;
+        return true;
+      });
+      const sections = pyqs.map((q, i) => ({
+        heading: `Q${i + 1}. [${q.type} ${q.exam} ${q.year}] ${q.subject}`,
+        lines: [q.text, ...q.options.map((o, oi) => `${String.fromCharCode(65 + oi)}. ${o}`), `Answer: ${String.fromCharCode(65 + q.correct)}. ${q.options[q.correct]}`, `Explanation: ${q.explanation}`],
+      }));
+      window.downloadSankalpPDF("sankalpprep-pyq-bank.pdf", "SankalpPrep PYQ & Practice Question Bank", `Exam Filter: ${pyqFilter.exam} | Subject: ${pyqFilter.subject} | ${pyqs.length} Questions`, sections);
+      toast(`Downloaded ${pyqs.length} PYQs as PDF!`);
+    },
     printMagazine(id) {
-      toast("Opening print-ready PDF revision layout...");
-      setTimeout(() => window.print(), 250);
+      this.downloadMagazinePDF(id);
     },
     revealInlineAns(btn, ans, expl) {
       const out = btn.parentElement.parentElement.querySelector(".inline-ans");
@@ -1516,16 +1842,21 @@
     },
     setPracticeTab(t) { practiceTab = t; renderPractice(); },
     setPyqFilter(k, v) { pyqFilter[k] = v; renderPractice(); },
-    startMock(examId) {
+    startMock(examId, count, mode) {
       if (sim.timerId) clearInterval(sim.timerId);
+      const qCount = count || 10;
+      let pool = [...D.questions];
+      if (mode === "PYQ") pool = pool.filter((q) => q.type === "PYQ");
+      const chosen = pool.slice(0, Math.min(qCount, pool.length));
+      const sec = Math.max(600, chosen.length * 60);
       sim = {
         active: true,
         examId: examId || state.primaryExam,
-        questions: [...D.questions].slice(0, 8),
+        questions: chosen,
         answers: {},
         marked: {},
         idx: 0,
-        remainingSec: 600,
+        remainingSec: sec,
         timerId: null,
         finished: false,
         result: null,
