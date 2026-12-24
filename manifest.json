@@ -1,0 +1,16 @@
+{
+  "name": "SankalpPrep — Government Exam Intelligence Portal",
+  "short_name": "SankalpPrep",
+  "description": "Complete Indian government exam preparation platform: Current Affairs (320 categories), PYQs, Mock Tests, Jobs, Schemes, AI Tutor & Revision.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f6f7fa",
+  "theme_color": "#1b3a6b",
+  "icons": [
+    {
+      "src": "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 192 192'><rect width='192' height='192' rx='36' fill='%231b3a6b'/><text x='96' y='124' font-family='system-ui,sans-serif' font-size='100' font-weight='800' fill='white' text-anchor='middle'>S</text></svg>",
+      "sizes": "192x192",
+      "type": "image/svg+xml"
+    }
+  ]
+}
